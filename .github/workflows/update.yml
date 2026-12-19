@@ -1,0 +1,24 @@
+
+name: Get updates
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch: # the "Run workflow" button
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the new code
+        run: |
+          git fetch --depth 1 https://github.com/harsiz/omegacases-static main
+          keep=(':(exclude)wrangler.jsonc' ':(exclude).github')
+          git rm -rq -- . "${keep[@]}"
+          git checkout FETCH_HEAD -- . "${keep[@]}"
+          if git diff --cached --quiet; then echo "Already up to date"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Update OmegaCases"
+          git push
