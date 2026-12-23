@@ -38,12 +38,16 @@ Sign in with your admin account and open `/admin` (for example `https://your-sit
 | **Add Item** | Upload a picture and add a new item to the cases. |
 | **Settings** | Buyer protection fee, case prices, maximum listing prices, the banner at the top, pause payments. |
 | **Overview** | Player and money totals, withdrawal requests, the daily free case. |
-| **Players** | Give money or cases, reset a forgotten password, ban someone. |
+| **Players** | Give money or cases, take items out of someone's inventory, reset a forgotten password, ban someone, make or remove admins. |
+| **Site** | Everything else you may want to change, with no code: the site name, logo, colour and wording; whether new people can sign up; deposit, withdrawal and Plus prices and limits; which withdrawal methods exist and their amounts; the words hidden in chat; and a Discord alert link. Each setting saves on its own. |
 
-The site starts with six example items. Disable them once you have added your own.
+The site starts with six example items. Press "remove from cases" on them once you have added your own.
 
 **Support chat:** players write to you from the round button in the bottom-right corner. When you are signed in as admin, new
 messages pop open there and you reply in place.
+
+**Zites:** players earn Zites by mining, trade them for dollars on the exchange, or spend them on cases (the price per case is in
+**Settings**).
 
 **Buyer protection:** every marketplace purchase costs a little extra (5% to start, rounded up to the next cent). That
 extra goes to the first admin account.
@@ -62,9 +66,20 @@ In the Cloudflare dashboard go to **Workers & Pages → your site → Settings �
 
 | Name | What it does |
 | --- | --- |
-| `NOWPAYMENTS_API_KEY` | Turns on crypto deposits (from <https://nowpayments.io>) |
-| `NOWPAYMENTS_IPN_SECRET` | The "IPN secret" from NOWPayments, so deposits are credited automatically |
+| `TATUM_API_KEY` | Optional. Lets the site watch your wallet for deposits. You can also paste the key in **Admin → Settings** instead. |
 | `DISCORD_WEBHOOK_URL` | Sends you a Discord message for deposits and withdrawal requests |
+
+**Turning on crypto deposits (Bitcoin, Litecoin, Bitcoin Cash):**
+
+1. Make a free account at <https://tatum.io>, create an API key, and paste it into **Admin → Settings → Crypto deposits → Tatum API key**. (Advanced: you can set it as the Cloudflare secret `TATUM_API_KEY` instead, which takes priority. A key pasted into the site is stored in your database and never shown again.)
+2. Sign in to your site as admin, open **Admin → Settings → Crypto deposits**, paste **your own wallet address** for each coin, and press **Save addresses**.
+3. Press **Test connection**. Each coin should say `OK`. If one says `FAILED`, the message shows what Tatum answered.
+4. Send yourself a small test deposit before real players use it.
+
+The money goes straight to your wallet. The site never holds your keys. Each deposit gets its own exact amount, and a player is
+credited once that exact payment has 1 confirmation. If someone pays a different amount, nothing is credited automatically.
+Their request shows in your Discord alerts and you can add the money yourself in **Players → Give money**.
+Solana is not supported for deposits.
 
 Withdrawals are **never sent automatically**. They wait in **Admin → Overview**. You pay the person yourself, then press
 **Paid**, or **Reject** to give them their balance back.
@@ -75,10 +90,13 @@ Withdrawals are **never sent automatically**. They wait in **Admin → Overview*
 
 Your site includes an MCP server, so an assistant such as Claude can check your inventory, open cases, or help you run the site.
 
-1. Sign in, open **Settings**, and under **AI assistants (MCP) and API keys** press **Create key**.
-2. Tick **Allow actions** only if the assistant should be able to spend, sell or change things. Without it, it can only look.
-3. The page shows a command to paste into Claude Code. For other apps, use the address `https://your-site/mcp`
-   with the header `Authorization: Bearer <your key>`.
+1. As admin, open **Admin → Settings → AI agent** (players: **Settings**) and press **Create key**.
+2. Leave **Allow it to make changes** ticked only if the assistant should be able to give money, edit items or change settings. Without it, it can only look.
+3. Press **Copy message** and paste it into your AI assistant (Claude Code, Google Antigravity, Grok Build, OpenCode...).
+   It tells the assistant how to install the `omegacases` MCP server and use your key. The admin version also
+   walks a non-coder through putting a fresh copy of the site on their own Cloudflare account and domain.
+   For other apps, use the address `https://your-site/mcp` with the header `Authorization: Bearer <your key>`.
+   Opening that address in a browser shows a short help page.
 
 Keys can never withdraw money or change your password. An admin's key with actions allowed can give balance and ban players,
 so keep it private. Delete a key in Settings at any time.

@@ -1,4 +1,5 @@
 "use client"
+import { useSite, BrandName } from "@/lib/site"
 import { api } from "@/lib/api"
 
 import { useState, useEffect, useRef, useCallback } from "react"
@@ -205,6 +206,7 @@ function SearchBar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function Navbar() {
+  const site = useSite()
   const { user, logout } = useAuth()
   const { mode, toggleMode } = useThemeMode()
   const router = useRouter()
@@ -256,13 +258,9 @@ export default function Navbar() {
 
           {/* Logo */}
           <NextLink href="/" className="flex items-center gap-2 shrink-0">
-            <img
-              src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/omegacrate_logo-tJzRwAfwpZAQEkJOSjQGI93l5hRU06.png"
-              alt="OmegaCases"
-              className="w-8 h-8"
-            />
+            <img src={site.logo_url} alt={site.site_name} className="w-8 h-8 object-contain" />
             <span className="hidden lg:block text-[0.92rem] font-bold tracking-tight whitespace-nowrap">
-              Omega<span className="text-primary">Cases</span>
+              <BrandName name={site.site_name} />
             </span>
           </NextLink>
 
@@ -373,9 +371,13 @@ export default function Navbar() {
           </nav>
 
           {/* Search — grows to fill center space */}
-          <div className="flex-1 min-w-0 max-w-xs hidden md:block">
+          <div className="flex-1 min-w-0 max-w-xs hidden xl:block">
             <SearchBar />
           </div>
+          {/* no room for the box on smaller screens, so link to the search page */}
+          <NextLink href="/search" aria-label="Search" title="Search" className="hidden md:flex xl:hidden shrink-0 p-1.5 text-muted-foreground hover:text-foreground">
+            <Search size={15} />
+          </NextLink>
 
           {/* Right side */}
           <div className="flex items-center gap-1.5 ml-auto shrink-0">

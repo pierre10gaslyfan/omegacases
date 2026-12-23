@@ -52,7 +52,10 @@ try {
   // security: no token, forged ids, non-admins
   await call("POST", "/api/cases/open", { user_id: b.user.id }, null, 401)
   await call("POST", "/api/admin/grant", { username: "bob", balance: 100, user_id: a.user.id }, B, 403)
-  await call("POST", "/api/payments/webhook", { payment_id: 1, payment_status: "finished" }, null, 503)
+  // deposits stay off until a Tatum key and addresses exist
+  assert.equal((await call("GET", "/api/payments/config")).enabled, false)
+  await call("POST", "/api/payments/deposit", { amount: 5, currency: "BTC" }, B, 503)
+  await call("POST", "/api/payments/webhook", {}, null, 404)
 
   await call("POST", "/api/admin/grant", { username: "bob", balance: 100 }, A2)
   await call("POST", "/api/cases/buy", { qty: 100 }, B)
@@ -106,7 +109,17 @@ try {
     await call("GET", path)
   }
   await call("GET", "/api/developer/apps", null, B)
-  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "abc" }, A2)
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq" }, A2)
+  // withdrawals only go to real-looking addresses of listed coins, and can be cancelled while pending
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "abc" }, A2, 400)
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "DOGE", wallet_address: "D8vFz4p1L37jdg47HXKtSrhAyHVwxaznWb" }, A2, 400)
+  await call("POST", "/api/admin/grant", { username: "alice", balance: 10 }, A2)
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq" }, A2)
+  const [mineW] = await call("GET", "/api/payments/withdrawals", null, A2)
+  const beforeCancel = await call("GET", `/api/users?id=${a.user.id}`)
+  await call("POST", `/api/payments/withdrawals/${mineW.id}/cancel`, {}, A2)
+  await call("POST", `/api/payments/withdrawals/${mineW.id}/cancel`, {}, A2, 404)
+  assert.equal((await call("GET", `/api/users?id=${a.user.id}`)).balance, Math.round((beforeCancel.balance + 3) * 100) / 100)
   // buyer protection: the buyer pays it on top, the site owner receives it
   await call("POST", "/api/admin/settings", { key: "buyer_protection", value: 99 }, A2, 400)
   await call("POST", "/api/admin/settings", { key: "buyer_protection", value: 10 }, A2)
@@ -145,6 +158,39 @@ try {
   const stats = await call("GET", "/api/stats")
   assert.ok(stats.totals.sales >= 3 && stats.items.reduce((n, i) => n + i.circulation, 0) === stats.totals.items_in_circulation)
 
+  // admins can pull a listing; the seller keeps the item
+  const [spare] = (await call("GET", `/api/inventory/${carol.user.id}`)).items
+  const pulled = await call("POST", "/api/listings", { inventory_id: spare.id, price: 0.01 }, C3)
+  await call("DELETE", `/api/admin/listings/${pulled.id}`, null, B, 403)
+  await call("DELETE", `/api/admin/listings/${pulled.id}`, null, A2)
+  await call("DELETE", `/api/admin/listings/${pulled.id}`, null, A2, 404)
+  assert.equal((await call("GET", "/api/listings")).total, 0)
+  assert.ok((await call("GET", `/api/inventory/${carol.user.id}`)).items.some((i) => i.id === spare.id))
+
+  // admins can take items out of an account; Zites buy cases
+  const items = (await call("GET", `/api/inventory/${carol.user.id}`)).items
+  await call("POST", `/api/admin/users/${carol.user.id}/remove-items`, { item_id: items[0].item_id }, C3, 403)
+  assert.equal((await call("POST", `/api/admin/users/${carol.user.id}/remove-items`, { item_id: items[0].item_id, count: "all" }, A2)).removed >= 1, true)
+  await call("POST", `/api/admin/users/${carol.user.id}/remove-items`, { item_id: items[0].item_id }, A2, 404)
+  assert.equal((await call("GET", "/api/cases/zites-price")).price, 1)
+  await call("POST", "/api/cases/buy-zites", { qty: 5 }, C3, 402)
+  assert.equal((await call("POST", "/api/cases/buy-zites", { qty: 5 }, B)).cost, 5)
+  await call("POST", "/api/admin/settings", { key: "zites_case_price", value: 0 }, A2, 400)
+  await call("POST", "/api/admin/settings", { key: "deposit_addresses", value: { BTC: "nonsense" } }, A2, 400)
+  await call("POST", "/api/admin/settings", { key: "deposit_addresses", value: { BTC: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq" } }, A2)
+  assert.match((await call("GET", "/api/admin/payments/test", null, A2)).key, /missing/)
+
+  // the Tatum key can be saved in Settings by an admin, never leaks, and switches deposits on
+  await call("POST", "/api/admin/payments/key", { key: "tk_test_1234567890" }, B, 403)
+  await call("POST", "/api/admin/payments/key", { key: "no" }, A2, 400)
+  await call("POST", "/api/admin/payments/key", { key: "tk_test_1234567890" }, A2)
+  const keyInfo = await call("GET", "/api/admin/payments/key", null, A2)
+  assert.deepEqual(keyInfo, { source: "settings", hint: "••••7890" })
+  assert.ok(!JSON.stringify(await call("GET", "/api/admin/settings")).includes("tk_test"))
+  assert.deepEqual(await call("GET", "/api/payments/config"), { enabled: true, coins: ["BTC"] })
+  await call("POST", "/api/admin/payments/key", { key: "" }, A2)
+  assert.equal((await call("GET", "/api/payments/config")).enabled, false)
+
   // support chat: private threads, admins answer
   await call("POST", "/api/support", { content: "" }, C3, 400)
   await call("POST", "/api/support", { content: "help" }, C3)
@@ -179,6 +225,15 @@ try {
   assert.ok(names.includes("get_profile") && !names.includes("open_case") && !names.includes("admin_stats"))
   assert.equal((await rpc("tools/call", { name: "open_case", arguments: {} }, write)).result.isError, false)
   assert.ok((await rpc("tools/call", { name: "open_case", arguments: {} }, read)).error)
+  // friendly MCP: instructions, argument hints, readable errors, helpful GET
+  assert.match((await rpc("initialize", {}, write)).result.instructions, /OmegaCases/)
+  const sell = (await rpc("tools/list", {}, write)).result.tools.find((t) => t.name === "sell_item")
+  assert.ok(sell.inputSchema.properties.price.description && sell.inputSchema.required.includes("inventory_id"))
+  const missing = (await rpc("tools/call", { name: "sell_item", arguments: {} }, write)).result
+  assert.ok(missing.isError && /Missing "inventory_id"/.test(missing.content[0].text))
+  assert.match((await rpc("tools/call", { name: "admin_stats", arguments: {} }, write)).error.message, /admins only/)
+  assert.match((await rpc("tools/call", { name: "buy_listing", arguments: { listing_id: "x" } }, read)).error.message, /read-only/)
+  assert.ok((await call("GET", "/mcp", null, null)).connect.url.endsWith("/mcp"))
 
   // admin tools
   assert.equal((await call("GET", "/api/admin/stats", null, A2)).players, 3)
@@ -189,6 +244,21 @@ try {
   // deleting an item takes owned copies with it and cancels trades that included it
   const [owned] = (await call("GET", `/api/inventory/${b.user.id}`, null, B)).items
   await call("POST", "/api/trades", { receiver_id: a.user.id, sender_items: [owned.id] }, B)
+  // limited time: a window with a future start keeps the item out for now, a passed end takes it out, "no limit" clears it
+  const itemUrl = `/api/admin/items/${owned.item_id}`
+  const hour = 3_600_000
+  const iso = (ms) => new Date(Date.now() + ms).toISOString()
+  await call("PATCH", itemUrl, { available_until: iso(hour) }, B, 403)
+  await call("PATCH", itemUrl, { available_until: "soon" }, A2, 400)
+  await call("PATCH", itemUrl, { available_from: iso(2 * hour), available_until: iso(hour) }, A2, 400)
+  const waiting = await call("PATCH", itemUrl, { available_from: iso(hour) }, A2)
+  assert.equal(waiting.limited_time, true, "out of the cases until its start")
+  const open = await call("PATCH", itemUrl, { available_from: null, available_until: iso(hour) }, A2)
+  assert.ok(open.available_until && open.available_from === null)
+  await call("PATCH", itemUrl, { limited_time: false }, A2)
+  assert.equal((await call("PATCH", itemUrl, { available_until: iso(-1000) }, A2)).limited_time, true, "ended items leave the cases")
+  const cleared = await call("PATCH", itemUrl, { available_from: null, available_until: null, limited_time: false }, A2)
+  assert.deepEqual([cleared.limited_time, cleared.available_from, cleared.available_until], [false, null, null])
   assert.ok((await call("GET", `/api/admin/items/${owned.item_id}/usage`, null, A2)).copies > 0)
   await call("DELETE", `/api/admin/items/${owned.item_id}`, null, B, 403)
   await call("DELETE", `/api/admin/items/${owned.item_id}`, null, A2)
@@ -196,6 +266,48 @@ try {
   assert.ok((await call("GET", `/api/inventory/${b.user.id}`, null, B)).items.every((i) => i.item_id !== owned.item_id))
   const { sent } = await call("GET", "/api/trades", null, B)
   assert.ok(sent.length && sent.every((t) => t.status === "cancelled"))
+
+  // the Site tab: public settings, validation, secrets, and the rules they control
+  const site = await call("GET", "/api/site")
+  assert.equal(site.site_name, "OmegaCases")
+  assert.ok(!("blocked_words" in site) && !("discord_webhook_url" in site))
+  await call("GET", "/api/admin/config", null, B, 403)
+  await call("POST", "/api/admin/config", { key: "site_name", value: "Test Shop" }, B, 403)
+  await call("POST", "/api/admin/config", { key: "nope", value: 1 }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "site_name", value: "" }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "withdrawal_fee_pct", value: 99 }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "accent_color", value: "red" }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "logo_url", value: "javascript:alert(1)" }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "site_name", value: "Test Shop" }, A2)
+  assert.equal((await call("GET", "/api/site")).site_name, "Test Shop")
+  await call("POST", "/api/admin/config", { key: "discord_webhook_url", value: "https://discord.com/api/webhooks/123456/abcdef" }, A2)
+  const cfg = await call("GET", "/api/admin/config", null, A2)
+  assert.equal(cfg.secrets.discord_webhook_url.set, true)
+  assert.ok(!JSON.stringify(cfg).includes("abcdef") && !JSON.stringify(await call("GET", "/api/site")).includes("abcdef"))
+  await call("POST", "/api/admin/config", { key: "discord_webhook_url", value: "" }, A2)
+  // rules follow the settings
+  await call("POST", "/api/admin/config", { key: "withdrawal_min", value: 20 }, A2)
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq" }, A2, 400)
+  await call("POST", "/api/admin/config", { key: "withdrawal_min", value: 3 }, A2)
+  await call("POST", "/api/admin/config", { key: "withdraw_crypto", value: false }, A2)
+  await call("POST", "/api/payments/withdraw", { amount: 3, crypto: "BTC", wallet_address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq" }, A2, 403)
+  await call("POST", "/api/admin/config", { key: "withdraw_crypto", value: true }, A2)
+  await call("POST", "/api/admin/config", { key: "blocked_words", value: ["banana"] }, A2)
+  const said = await call("POST", "/api/messages", { type: "public", content: "i like banana and shit" }, A2)
+  assert.equal(said.content, "i like ###### and shit")
+  await call("POST", "/api/admin/config", { key: "registration_open", value: false }, A2)
+  await call("POST", "/api/auth/register", { username: "latecomer", password: "hunter22" }, null, 403)
+  await call("POST", "/api/admin/config", { key: "registration_open", value: true }, A2)
+  await call("POST", "/api/auth/register", { username: "latecomer", password: "hunter22" })
+
+  // making and removing admins
+  await call("PATCH", `/api/admin/users/${b.user.id}`, { admin: true }, B, 403)
+  await call("PATCH", `/api/admin/users/${b.user.id}`, { admin: true }, A2)
+  await call("GET", "/api/admin/config", null, B)
+  await call("PATCH", `/api/admin/users/${a.user.id}`, { admin: false }, B, 403)
+  await call("PATCH", `/api/admin/users/${b.user.id}`, { admin: false }, B, 400)
+  await call("PATCH", `/api/admin/users/${b.user.id}`, { admin: false }, A2)
+  await call("GET", "/api/admin/config", null, B, 403)
 
   await call("PATCH", `/api/admin/users/${b.user.id}`, { banned: true }, A2)
   await call("GET", "/api/daily", null, B, 401)

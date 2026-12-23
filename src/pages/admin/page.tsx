@@ -1,6 +1,8 @@
 "use client"
 import { api } from "@/lib/api"
-import { Overview, Players, ItemControls, ProtectionSetting } from "@/components/admin-dashboard"
+import { Overview, Players, ItemControls, ProtectionSetting, PaymentSettings } from "@/components/admin-dashboard"
+import { SiteSettings } from "@/components/site-settings"
+import { AgentSetup } from "@/components/agent-setup"
 import { shrinkImage } from "@/lib/api"
 
 import { useEffect, useState, useRef } from "react"
@@ -235,7 +237,7 @@ export default function AdminPage() {
 
       {/* Tabs */}
       <div className="flex border-b border-border mb-6">
-        {["Items", "Add Item", "Settings", "Overview", "Players"].map((label, i) => (
+        {["Items", "Add Item", "Settings", "Overview", "Players", "Site"].map((label, i) => (
           <button
             key={label}
             onClick={() => setTab(i)}
@@ -248,6 +250,7 @@ export default function AdminPage() {
 
       {tab === 3 && <Overview />}
       {tab === 4 && <Players />}
+      {tab === 5 && <SiteSettings />}
 
       {/* Items tab */}
       {tab === 0 && (
@@ -409,6 +412,8 @@ export default function AdminPage() {
       {tab === 2 && (
         <div className="max-w-md flex flex-col gap-6">
           <ProtectionSetting />
+          <PaymentSettings />
+          <AgentSetup admin />
 
           {/* Payments toggle */}
           <div

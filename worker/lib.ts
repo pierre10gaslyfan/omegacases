@@ -6,8 +6,7 @@ export type Env = {
   HUB: DurableObjectNamespace<Hub>
   ASSETS: Fetcher
   // all optional, set in the Cloudflare dashboard
-  NOWPAYMENTS_API_KEY?: string
-  NOWPAYMENTS_IPN_SECRET?: string
+  TATUM_API_KEY?: string
   DISCORD_WEBHOOK_URL?: string
 }
 
@@ -55,6 +54,9 @@ export const q = (db: D1Database, sql: string, ...args: unknown[]) => db.prepare
 export const all = async <T = any>(db: D1Database, sql: string, ...args: unknown[]) =>
   (await q(db, sql, ...args).all<T>()).results
 export const one = <T = any>(db: D1Database, sql: string, ...args: unknown[]) => q(db, sql, ...args).first<T>()
+/** An item drops when it is switched on, or its start time has passed, and its end time has not */
+export const IN_CASES = "(limited_time = 0 OR available_from <= strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (available_until IS NULL OR available_until > strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+
 export const run = (db: D1Database, sql: string, ...args: unknown[]) => q(db, sql, ...args).run()
 
 /** Replaces PostgREST style embeds: rows[i][as] = row of `table` whose id is rows[i][fk] */
@@ -102,10 +104,11 @@ export function live(c: { env: Env; executionCtx: { waitUntil(p: Promise<unknown
 }
 export const hub = (env: Env) => env.HUB.get(env.HUB.idFromName("main"))
 
-export function discord(c: C, content: string, fields: [string, string][] = []) {
-  const url = c.env.DISCORD_WEBHOOK_URL
-  if (!url) return
-  c.executionCtx.waitUntil(fetch(url, {
+export function discord(c: { env: Env; executionCtx: { waitUntil(p: Promise<unknown>): void } }, content: string, fields: [string, string][] = []) {
+  c.executionCtx.waitUntil((async () => {
+    const url = c.env.DISCORD_WEBHOOK_URL || (await setting<string>(c.env.DB, "discord_webhook_url", ""))
+    if (!url) return
+    await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -113,5 +116,6 @@ export function discord(c: C, content: string, fields: [string, string][] = []) 
       allowed_mentions: { parse: [] },
       embeds: fields.length ? [{ color: 0x43a047, fields: fields.map(([name, value]) => ({ name, value: value.slice(0, 900) || "-" })) }] : undefined,
     }),
-  }).catch(() => {}))
+    })
+  })().catch(() => {}))
 }
